@@ -2,6 +2,44 @@ const { User } = require('../models/user');
 const { Donations } = require('../models/donations');
 const { Recipients } = require('../models/recipients');
 const jwt = require('jsonwebtoken');
+const https = require('https');
+
+function httpGetJson(url) {
+    return new Promise((resolve, reject) => {
+        https
+            .get(url, (res) => {
+                let data = '';
+                res.on('data', (chunk) => (data += chunk));
+                res.on('end', () => {
+                    try {
+                        resolve(JSON.parse(data));
+                    } catch (e) {
+                        reject(e);
+                    }
+                });
+            })
+            .on('error', reject);
+    });
+}
+
+async function geocodeAddress(address) {
+    const apiKey = process.env.GOOGLE_MAPS_API_KEY;
+    if (!apiKey) return null;
+    const parts = [address?.street, address?.city, address?.state, address?.postalcode, address?.country]
+        .filter(Boolean)
+        .join(', ');
+    if (!parts) return null;
+    const url = `https://maps.googleapis.com/maps/api/geocode/json?address=${encodeURIComponent(parts)}&key=${apiKey}`;
+    try {
+        const data = await httpGetJson(url);
+        const result = data?.results?.[0];
+        const loc = result?.geometry?.location;
+        if (!loc) return null;
+        return { type: 'Point', coordinates: [loc.lng, loc.lat] };
+    } catch {
+        return null;
+    }
+}
 
 const createUser = async (req, res) => {
     const { name, mobileno, email, username, password } = req.body;
@@ -28,6 +66,9 @@ const createUser = async (req, res) => {
                 country,
             },
         });
+        // Enrich with location if possible
+        const location = await geocodeAddress(newUser.address);
+        if (location) newUser.location = location;
         await newUser.save();
         const token = jwt.sign({ username, role: 'user' }, process.env.JWT_SECRET, { expiresIn: '30d' });
         res.status(200).json({ message: 'User created successfully', token });
@@ -64,6 +105,9 @@ const updateUser = async (req, res) => {
         user.address.state = state;
         user.address.postalcode = postalcode;
         user.address.country = country;
+
+        const location = await geocodeAddress(user.address);
+        if (location) user.location = location;
 
         await user.save();
 
