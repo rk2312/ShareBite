@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import Confirmation from "./DonationPopup";
+import MapView from "./MapView";
 import "../styles/list.css";
 const BASE_URL = import.meta.env.VITE_BASE_URL;
 
@@ -8,24 +9,27 @@ export default function DonationsList() {
     const [recipients, setRecipients] = useState([]);
     const [currentElement, setCurrentElement] = useState([]);
     const [isPopupOpen, setPopupOpen] = useState(false);
+    const [coords, setCoords] = useState(null);
+    const [radiusKm, setRadiusKm] = useState(25);
     const navigate = useNavigate();
 
     useEffect(() => {
-        const fetchRecipients = async () => {
+        let watchId;
+        const fetchRecipients = async (coords) => {
             try {
-                const response = await fetch(
-                    `${BASE_URL}/api/lists/donations-list`,
-                    {
-                        method: "GET",
-                        headers: {
-                            authorization:
-                                "Bearer " + localStorage.getItem("token"),
-                        },
-                    }
-                );
-                if (!response.ok) {
-                    throw new Error("Network response was not ok");
+                const url = new URL(`${BASE_URL}/api/lists/donations-list`);
+                if (coords) {
+                    url.searchParams.set('lat', coords.latitude);
+                    url.searchParams.set('lng', coords.longitude);
+                    url.searchParams.set('maxKm', String(radiusKm));
                 }
+                const response = await fetch(url.toString(), {
+                    method: "GET",
+                    headers: {
+                        authorization: "Bearer " + localStorage.getItem("token"),
+                    },
+                });
+                if (!response.ok) throw new Error("Network response was not ok");
                 const data = await response.json();
                 setRecipients(data.recipientRequests);
             } catch (error) {
@@ -34,11 +38,29 @@ export default function DonationsList() {
         };
 
         if (!isPopupOpen) {
-            fetchRecipients();
-            const interval = setInterval(fetchRecipients, 1000);
-            return () => clearInterval(interval);
+            if (navigator.geolocation) {
+                navigator.geolocation.getCurrentPosition(
+                    (pos) => { setCoords(pos.coords); fetchRecipients(pos.coords); },
+                    () => fetchRecipients(null),
+                    { enableHighAccuracy: true, maximumAge: 60000 }
+                );
+                watchId = navigator.geolocation.watchPosition(
+                    (pos) => { setCoords(pos.coords); fetchRecipients(pos.coords); },
+                    () => {},
+                    { enableHighAccuracy: true, maximumAge: 60000 }
+                );
+            } else {
+                fetchRecipients(null);
+            }
+            const interval = setInterval(() => fetchRecipients(null), 10000);
+            return () => {
+                clearInterval(interval);
+                if (watchId && navigator.geolocation) {
+                    navigator.geolocation.clearWatch(watchId);
+                }
+            };
         }
-    }, [isPopupOpen]);
+    }, [isPopupOpen, radiusKm]);
 
     function handleClick(element) {
         setCurrentElement(element);
@@ -48,9 +70,30 @@ export default function DonationsList() {
     return (
         <div>
             <div className="list-heading">Nearby Requests</div>
+            <div style={{ margin: '12px 0' }}>
+                <div style={{ display: 'flex', gap: 12, alignItems: 'center', marginBottom: 8 }}>
+                    <label>Radius:</label>
+                    <select value={radiusKm} onChange={(e) => setRadiusKm(Number(e.target.value))}>
+                        {[5, 10, 15, 25, 50].map(r => (
+                            <option key={r} value={r}>{r} km</option>
+                        ))}
+                    </select>
+                </div>
+                <MapView
+                    apiKey={import.meta.env.VITE_GOOGLE_MAPS_API_KEY}
+                    center={coords ? { lat: coords.latitude, lng: coords.longitude } : undefined}
+                    markers={recipients
+                        .filter(r => r?.toLocation?.coordinates)
+                        .map(r => ({
+                            lat: r.toLocation.coordinates[1],
+                            lng: r.toLocation.coordinates[0],
+                            title: `${r.category} - ${r.addressTo?.city || ''}`.trim(),
+                        }))}
+                />
+            </div>
             <div className="mainContainer">
                 {recipients.map((element) => (
-                    <Donation element={element} onDonateClick={handleClick} />
+                    <Donation key={element._id} element={element} onDonateClick={handleClick} />
                 ))}
             </div>
             <div className="bottom-btns">

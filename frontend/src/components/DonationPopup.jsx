@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from "react";
+import MapView from "./MapView";
 import "../styles/confirmation.css";
 
 const BASE_URL = import.meta.env.VITE_BASE_URL;
@@ -8,6 +9,7 @@ export default function Confirmation({ element, onClose }) {
     const [user, setUser] = useState({});
     const [showContactInfo, setShowContactInfo] = useState(false);
     const [userId, setUserId] = useState("");
+    const [coords, setCoords] = useState(null);
 
     useEffect(() => {
         const fetchUser = async () => {
@@ -60,6 +62,9 @@ export default function Confirmation({ element, onClose }) {
         };
 
         fetchRecipient();
+        if (navigator.geolocation) {
+            navigator.geolocation.getCurrentPosition((pos) => setCoords(pos.coords));
+        }
     }, [element.recipient_id]); // Include recipient_id as a dependency
 
     // Check if the logged-in user is the recipient
@@ -117,6 +122,22 @@ export default function Confirmation({ element, onClose }) {
                     Address: {element.addressTo.city}, {element.addressTo.postalcode}
                 </div>
                 <div className="category">Category: {element.category}</div>
+                <div style={{ marginTop: 12 }}>
+                    <MapView
+                        apiKey={import.meta.env.VITE_GOOGLE_MAPS_API_KEY}
+                        center={coords ? { lat: coords.latitude, lng: coords.longitude } : undefined}
+                        markers={[
+                            ...(coords ? [{ lat: coords.latitude, lng: coords.longitude, title: 'You' }] : []),
+                            ...(element?.toLocation?.coordinates
+                                ? [{ lat: element.toLocation.coordinates[1], lng: element.toLocation.coordinates[0], title: 'Recipient' }]
+                                : []),
+                        ]}
+                        route={coords && element?.toLocation?.coordinates ? {
+                            origin: { lat: coords.latitude, lng: coords.longitude },
+                            destination: { lat: element.toLocation.coordinates[1], lng: element.toLocation.coordinates[0] }
+                        } : undefined}
+                    />
+                </div>
             </div>
             <div className="confirmation">
                 <div className="user-info">

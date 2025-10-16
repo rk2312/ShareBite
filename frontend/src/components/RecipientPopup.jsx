@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from "react";
+import MapView from "./MapView";
 import "../styles/confirmation.css";
 
 const BASE_URL = import.meta.env.VITE_BASE_URL;
@@ -7,6 +8,7 @@ export default function Confirmation({ element, onClose }) {
     const [donor, setDonor] = useState({});
     const [user, setUser] = useState({});
     const [showContactInfo, setShowContactInfo] = useState(false);
+    const [coords, setCoords] = useState(null);
 
     useEffect(() => {
         const fetchDonor = async () => {
@@ -54,6 +56,9 @@ export default function Confirmation({ element, onClose }) {
         };
 
         fetchUser();
+        if (navigator.geolocation) {
+            navigator.geolocation.getCurrentPosition((pos) => setCoords(pos.coords));
+        }
     }, []);
 
     async function handleRecieve() {
@@ -108,6 +113,22 @@ export default function Confirmation({ element, onClose }) {
                     {element.addressFrom.postalcode}
                 </div>
                 <div className="category">Category: {element.category}</div>
+                <div style={{ marginTop: 12 }}>
+                    <MapView
+                        apiKey={import.meta.env.VITE_GOOGLE_MAPS_API_KEY}
+                        center={coords ? { lat: coords.latitude, lng: coords.longitude } : undefined}
+                        markers={[
+                            ...(coords ? [{ lat: coords.latitude, lng: coords.longitude, title: 'You' }] : []),
+                            ...(element?.fromLocation?.coordinates
+                                ? [{ lat: element.fromLocation.coordinates[1], lng: element.fromLocation.coordinates[0], title: 'Donor' }]
+                                : []),
+                        ]}
+                        route={coords && element?.fromLocation?.coordinates ? {
+                            origin: { lat: coords.latitude, lng: coords.longitude },
+                            destination: { lat: element.fromLocation.coordinates[1], lng: element.fromLocation.coordinates[0] }
+                        } : undefined}
+                    />
+                </div>
             </div>
             <div className="confirmation">
                 <div className="user-info">
